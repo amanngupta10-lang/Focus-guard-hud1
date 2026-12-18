@@ -1,0 +1,606 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#08090d" />
+  <title>Focus Guard • JARVIS</title>
+  <style>
+    :root {
+      --bg: #08090d;
+      --panel: rgba(16, 18, 26, 0.78);
+      --panel-solid: rgba(12, 14, 21, 0.94);
+      --line: rgba(255, 255, 255, 0.14);
+      --text: #f8fafc;
+      --muted: #cbd5e1;
+      --pin-red: #e60023;
+      --cobalt: #1d4ed8;
+      --ok: #22c55e;
+      --bad: #ef4444;
+      --ring: #38bdf8;
+    }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    html, body {
+      margin: 0; padding: 0; width: 100vw; height: 100vh;
+      background: var(--bg); color: var(--text);
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      overflow: hidden;
+    }
+    .stage { position: fixed; inset: 0; width: 100vw; height: 100vh; background: #000; overflow: hidden; }
+    video.cam, canvas.hud { position: fixed; inset: 0; width: 100vw; height: 100vh; object-fit: cover; transform: scaleX(-1); }
+    video.alert-vid { position: fixed; inset: 0; width: 100vw; height: 100vh; object-fit: contain; background: #000; display: none; z-index: 28; }
+    video.alert-vid.show { display: block; }
+    .pulse-ring { position: fixed; inset: 0; pointer-events: none; z-index: 6; box-shadow: inset 0 0 0 0 rgba(239, 68, 68, 0); }
+    .pulse-ring.alert { animation: alertPulse 0.85s infinite alternate; }
+    @keyframes alertPulse {
+      from { box-shadow: inset 0 0 45px rgba(239, 68, 68, 0.35); }
+      to   { box-shadow: inset 0 0 140px rgba(239, 68, 68, 0.9); }
+    }
+
+    .top-bar {
+      position: fixed; top: 12px; left: 12px; right: 12px; z-index: 24;
+      display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;
+    }
+    .brand {
+      display: flex; align-items: center; gap: 9px; padding: 6px 13px; border-radius: 999px;
+      background: var(--panel); backdrop-filter: blur(14px); border: 1px solid var(--line);
+    }
+    .mode-switch {
+      display: flex; gap: 4px; padding: 4px; border-radius: 999px;
+      background: var(--panel); backdrop-filter: blur(14px); border: 1px solid var(--line);
+    }
+    .mode-btn {
+      border: 0; background: transparent; color: var(--muted); padding: 7px 14px;
+      border-radius: 999px; font-size: 12px; font-weight: 800; cursor: pointer;
+    }
+    .mode-btn.active { background: var(--pin-red); color: #fff; }
+    .status {
+      padding: 7px 13px; border-radius: 999px; font-size: 11px; font-weight: 800;
+      background: var(--panel); backdrop-filter: blur(14px); border: 1px solid var(--line);
+    }
+
+    .side-hud {
+      position: fixed; right: 12px; top: 50%; transform: translateY(-50%); z-index: 16;
+      width: 240px; padding: 13px; border-radius: 26px;
+      background: var(--panel); backdrop-filter: blur(14px); border: 1px solid var(--line);
+      display: flex; flex-direction: column; gap: 9px;
+    }
+    .metric-row { display: flex; flex-direction: column; gap: 4px; }
+    .metric-head { display: flex; justify-content: space-between; font-size: 11px; color: var(--muted); }
+    .metric-val { font-size: 17px; font-weight: 800; font-variant-numeric: tabular-nums; }
+    .bar-track { width: 100%; height: 6px; border-radius: 999px; background: rgba(255,255,255,0.12); overflow: hidden; }
+    .bar-fill { height: 100%; width: 100%; border-radius: 999px; background: var(--ok); transition: width 0.14s linear, background 0.2s ease; }
+    .mini-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+    .mini-box { padding: 7px 8px; border-radius: 999px; background: rgba(0,0,0,0.45); border: 1px solid rgba(255,255,255,0.08); text-align: center; }
+    .mini-box small { display: block; font-size: 9px; color: var(--muted); text-transform: uppercase; }
+    .mini-box strong { font-size: 13px; font-variant-numeric: tabular-nums; }
+
+    .study-view {
+      position: fixed; inset: 64px 0 68px 0; z-index: 19;
+      background: rgba(8, 10, 16, 0.88); backdrop-filter: blur(14px);
+      padding: 16px; overflow-y: auto; display: none; flex-direction: column; gap: 14px;
+    }
+    .study-view.show { display: flex; }
+    .pdf-banner {
+      display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between;
+      padding: 14px 16px; border-radius: 22px;
+      background: rgba(29, 78, 216, 0.22); border: 1px solid rgba(147, 197, 253, 0.35);
+    }
+    .pdf-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; }
+    .pdf-card {
+      padding: 14px; border-radius: 20px; background: rgba(14, 17, 26, 0.82);
+      border: 1px solid var(--line); display: flex; flex-direction: column; gap: 8px;
+    }
+    .pdf-card h3 { margin: 0; font-size: 14px; }
+    .pdf-card small { color: var(--muted); font-size: 11.5px; }
+    .pdf-viewer-wrap {
+      border-radius: 20px; overflow: hidden; border: 1px solid var(--line);
+      background: #05060a; min-height: 320px; display: none;
+    }
+    .pdf-viewer-wrap.show { display: block; }
+    .pdf-viewer-wrap iframe { width: 100%; height: 380px; border: 0; }
+
+    .jarvis-orb {
+      position: fixed; right: 18px; bottom: 76px; z-index: 30;
+      width: 60px; height: 60px; border-radius: 999px; border: 2px solid rgba(255,255,255,0.45);
+      background: radial-gradient(circle at 30% 25%, #7dd3fc, var(--cobalt) 55%, #090d16 100%);
+      color: #fff; font-size: 10px; font-weight: 900; cursor: pointer;
+      display: flex; align-items: center; justify-content: center; text-align: center;
+      box-shadow: 0 14px 32px rgba(0,0,0,0.65);
+    }
+    .jarvis-orb.listening { border-color: var(--ok); }
+    .jarvis-box {
+      position: fixed; left: 12px; bottom: 72px; z-index: 29;
+      width: min(500px, calc(100vw - 92px));
+      padding: 13px 14px; border-radius: 22px;
+      background: rgba(10, 12, 18, 0.92); backdrop-filter: blur(16px);
+      border: 1px solid rgba(56, 189, 248, 0.55); display: none; flex-direction: column; gap: 6px;
+    }
+    .jarvis-box.show { display: flex; }
+    .jarvis-head { display: flex; justify-content: space-between; align-items: center; font-size: 11px; font-weight: 800; color: var(--ring); }
+    .jarvis-q { font-size: 12px; color: var(--muted); }
+    .jarvis-a { font-size: 13px; color: #fff; line-height: 1.5; max-height: 170px; overflow-y: auto; }
+    .jarvis-row { display: flex; gap: 6px; }
+    .jarvis-row input { flex: 1; padding: 9px 12px; border-radius: 16px; border: 1px solid var(--line); background: #07080d; color: #fff; font-size: 12px; }
+
+    .dock {
+      position: fixed; bottom: 12px; left: 12px; right: 12px; z-index: 24;
+      display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none;
+    }
+    .dock::-webkit-scrollbar { display: none; }
+    button, label.btn {
+      background: var(--panel); backdrop-filter: blur(14px); color: #fff;
+      border: 1px solid var(--line); border-radius: 999px;
+      padding: 10px 13px; font-size: 12px; font-weight: 700; cursor: pointer; white-space: nowrap;
+    }
+    button.light { background: #fff; color: #000; border-color: #fff; }
+    button.pin { background: var(--pin-red); border-color: var(--pin-red); }
+    button.cobalt { background: var(--cobalt); border-color: rgba(147, 197, 253, 0.5); }
+    button.danger { background: rgba(239, 68, 68, 0.88); border-color: rgba(239, 68, 68, 0.95); }
+
+    .overlay {
+      position: fixed; inset: 0; z-index: 50;
+      background: rgba(6, 7, 12, 0.94); backdrop-filter: blur(14px);
+      display: flex; align-items: center; justify-content: center; padding: 18px;
+    }
+    .overlay.hide { opacity: 0; visibility: hidden; pointer-events: none; }
+    .card {
+      width: 100%; max-width: 440px; padding: 24px; border-radius: 28px;
+      background: var(--panel-solid); border: 1px solid var(--line); text-align: center;
+    }
+    .err { color: #f87171; font-size: 12px; margin-top: 10px; min-height: 16px; }
+    .row { display: flex; gap: 10px; margin-top: 14px; flex-wrap: wrap; }
+    .row > button { flex: 1; padding: 12px; }
+  </style>
+</head>
+<body>
+  <div class="stage">
+    <video id="cam" class="cam" playsinline muted autoplay></video>
+    <canvas id="hud" class="hud"></canvas>
+    <video id="alertVideo" class="alert-vid" playsinline loop></video>
+    <div id="pulseRing" class="pulse-ring"></div>
+  </div>
+
+  <div class="top-bar">
+    <div class="brand">
+      <div style="font-size:13px; font-weight:800;">Focus Guard • JARVIS</div>
+    </div>
+    <div class="mode-switch">
+      <button id="focusModeBtn" class="mode-btn active">Focus Mode</button>
+      <button id="studyModeBtn" class="mode-btn">Library</button>
+    </div>
+    <div id="statusPill" class="status">STANDBY</div>
+  </div>
+
+  <aside id="focusSideHud" class="side-hud">
+    <div class="metric-row">
+      <div class="metric-head"><span>EYELIDS OPEN</span><span id="earRaw">EAR --</span></div>
+      <div class="metric-val" id="eyePct">--%</div>
+      <div class="bar-track"><div id="eyeBar" class="bar-fill"></div></div>
+    </div>
+    <div class="metric-row">
+      <div class="metric-head"><span>MOTION AI</span><span id="bodyScore">0%</span></div>
+      <div class="metric-val" id="motionPct" style="font-size:14px;">READY</div>
+      <div class="bar-track"><div id="bodyBar" class="bar-fill" style="width:0%; background:#e2e8f0;"></div></div>
+    </div>
+    <div class="mini-grid">
+      <div class="mini-box"><small>Focus</small><strong id="focusOut">00:00</strong></div>
+      <div class="mini-box"><small>Distract</small><strong id="distOut">00:00</strong></div>
+      <div class="mini-box"><small>Alerts</small><strong id="countOut">0</strong></div>
+      <div class="mini-box"><small>Score</small><strong id="scoreOut">100%</strong></div>
+    </div>
+  </aside>
+
+  <section id="studyView" class="study-view">
+    <div class="pdf-banner">
+      <div>
+        <div style="font-size:13px; font-weight:800;">Subject PDF Library</div>
+        <div id="pdfStatus" style="font-size:11.5px; color:var(--muted);">Physics, Chemistry &amp; Maths PDFs ready.</div>
+      </div>
+      <div style="display:flex; gap:8px; flex-wrap:wrap;">
+        <label class="btn cobalt">Attach PDF<input id="pdfInput" type="file" accept="application/pdf" hidden /></label>
+        <button id="openFocusFromLibBtn" class="pin">Back to Focus</button>
+      </div>
+    </div>
+    <div class="pdf-grid">
+      <div class="pdf-card"><h3>Physics PDF</h3><small>Focus_Guard_Physics_Pack.pdf</small><button class="cobalt open-pdf" data-file="./Focus_Guard_Physics_Pack.pdf">Open Physics PDF</button></div>
+      <div class="pdf-card"><h3>Chemistry PDF</h3><small>Focus_Guard_Chemistry_Pack.pdf</small><button class="cobalt open-pdf" data-file="./Focus_Guard_Chemistry_Pack.pdf">Open Chemistry PDF</button></div>
+      <div class="pdf-card"><h3>Mathematics PDF</h3><small>Focus_Guard_Mathematics_Pack.pdf</small><button class="cobalt open-pdf" data-file="./Focus_Guard_Mathematics_Pack.pdf">Open Maths PDF</button></div>
+    </div>
+    <div id="pdfViewerWrap" class="pdf-viewer-wrap"><iframe id="pdfFrame" src=""></iframe></div>
+  </section>
+
+  <button id="jarvisOrb" class="jarvis-orb" title="Hello JARVIS">JARVIS</button>
+  <div id="jarvisBox" class="jarvis-box">
+    <div class="jarvis-head"><span>JARVIS (WAKE: "HELLO JARVIS")</span><button id="closeJarvisBtn" style="padding:3px 9px; font-size:11px;">Hide</button></div>
+    <div id="jarvisQ" class="jarvis-q">Say "Hello Jarvis"...</div>
+    <div id="jarvisA" class="jarvis-a">Ready.</div>
+    <div class="jarvis-row"><input id="jarvisAskInput" type="text" placeholder="Ask JARVIS..." /><button id="jarvisAskBtn" class="light" style="padding:8px 12px;">Ask</button></div>
+  </div>
+
+  <div class="dock">
+    <button id="jarvisMicBtn" class="pin">Jarvis Mic: OFF</button>
+    <button id="permBtn" class="cobalt">Permissions</button>
+    <button id="camStartBtn" class="light">Start Camera</button>
+    <button id="pipBtn">Floating PiP</button>
+    <button id="stopBtn" class="danger">Stop</button>
+    <label class="btn">Alarm Audio<input id="audioInput" type="file" accept="audio/*" hidden /></label>
+    <label class="btn">Alert Video<input id="videoInput" type="file" accept="video/*" hidden /></label>
+  </div>
+
+  <div id="splashScreen" class="overlay">
+    <div class="card">
+      <div class="kicker">Focus Guard • JARVIS</div>
+      <h2>Focus Mode Ready</h2>
+      <p style="font-size:13px; color:var(--muted); margin:6px 0 14px;">Camera + Face AI primary hai; Library side drawer mein hai.</p>
+      <div id="splashErr" class="err"></div>
+      <div class="row">
+        <button id="enterFocusCamBtn" class="light">Start Camera Focus</button>
+        <button id="splashPermBtn" class="cobalt">Permissions</button>
+        <button id="enterLibraryBtn">Library</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="permModal" class="overlay hide">
+    <div class="card">
+      <div class="kicker">Device Compatibility</div>
+      <h2>Permissions Required</h2>
+      <div style="text-align:left; font-size:12.5px; display:flex; flex-direction:column; gap:7px; padding:12px; border-radius:16px; background:rgba(255,255,255,0.04); border:1px solid var(--line);">
+        <div id="chkHttps">HTTPS: Checking...</div>
+        <div id="chkCam">Camera API: Checking...</div>
+        <div id="chkMic">Microphone API: Checking...</div>
+      </div>
+      <div id="permModalErr" class="err"></div>
+      <div class="row">
+        <button id="grantCamOnlyBtn" class="light">Allow Camera</button>
+        <button id="grantAllPermBtn" class="cobalt">Allow Camera + Mic</button>
+      </div>
+      <div class="row" style="margin-top:8px;"><button id="closePermModalBtn">Back to Focus</button></div>
+    </div>
+  </div>
+
+  <script type="module">
+    import { FaceLandmarker, FilesetResolver, DrawingUtils } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/+esm";
+
+    const studyView = document.getElementById("studyView");
+    const focusSideHud = document.getElementById("focusSideHud");
+    const studyModeBtn = document.getElementById("studyModeBtn");
+    const focusModeBtn = document.getElementById("focusModeBtn");
+    const splashScreen = document.getElementById("splashScreen");
+    const splashErr = document.getElementById("splashErr");
+    const statusPill = document.getElementById("statusPill");
+    const pdfViewerWrap = document.getElementById("pdfViewerWrap");
+    const pdfFrame = document.getElementById("pdfFrame");
+    const pdfStatus = document.getElementById("pdfStatus");
+    const permModal = document.getElementById("permModal");
+    const permModalErr = document.getElementById("permModalErr");
+
+    const cam = document.getElementById("cam");
+    const hud = document.getElementById("hud");
+    const ctx = hud.getContext("2d");
+    const pulseRing = document.getElementById("pulseRing");
+    const alertVideo = document.getElementById("alertVideo");
+
+    const alarmAudio = new Audio("./uth_ja_alarm.mp3");
+    alarmAudio.preload = "auto";
+    alarmAudio.volume = 1.0;
+
+    let landmarker = null, drawer = null, stream = null, raf = null;
+    let lastTime = -1, lastTick = null, prevNose = null, lastMotionAt = 0, awaySince = null, closedSince = null;
+    let focusSec = 0, distSec = 0, alerts = 0, wasDistracted = false, hasCustomVideo = false, videoUrl = null, audioUrl = null;
+    let micOn = false, jarvisAwake = false, wakeTimer = null, rec = null;
+
+    function setPulseAlert(active) {
+      pulseRing?.classList.toggle("alert", Boolean(active));
+    }
+
+    function setMode(mode) {
+      const isStudy = mode === "study";
+      studyView?.classList.toggle("show", isStudy);
+      if (focusSideHud) focusSideHud.style.display = isStudy ? "none" : "flex";
+      studyModeBtn?.classList.toggle("active", isStudy);
+      focusModeBtn?.classList.toggle("active", !isStudy);
+    }
+
+    function resizeHud() {
+      hud.width = Math.max(1, window.innerWidth);
+      hud.height = Math.max(1, window.innerHeight);
+    }
+    window.addEventListener("resize", resizeHud);
+    resizeHud();
+
+    async function initFaceAI() {
+      if (landmarker) return;
+      if (statusPill) statusPill.textContent = "LOADING AI...";
+      const vision = await FilesetResolver.forVisionTasks("https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm");
+      landmarker = await FaceLandmarker.createFromOptions(vision, {
+        baseOptions: {
+          modelAssetPath: "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task",
+          delegate: "GPU"
+        },
+        runningMode: "VIDEO",
+        numFaces: 1
+      });
+      drawer = new DrawingUtils(ctx);
+    }
+
+    async function refreshPermDiagnostics() {
+      const chkHttps = document.getElementById("chkHttps");
+      const chkCam = document.getElementById("chkCam");
+      const chkMic = document.getElementById("chkMic");
+      if (!chkHttps || !chkCam || !chkMic) return;
+      chkHttps.textContent = `HTTPS: ${window.isSecureContext ? "OK" : "BLOCKED"}`;
+      chkCam.textContent = `Camera API: ${navigator.mediaDevices?.getUserMedia ? "Supported" : "Unsupported"}`;
+      chkMic.textContent = `Microphone API: ${navigator.mediaDevices?.getUserMedia ? "Supported" : "Unsupported"}`;
+      try {
+        if (navigator.permissions?.query) {
+          const [cp, mp] = await Promise.all([
+            navigator.permissions.query({ name: "camera" }).catch(() => null),
+            navigator.permissions.query({ name: "microphone" }).catch(() => null),
+          ]);
+          if (cp) chkCam.textContent += ` (${cp.state})`;
+          if (mp) chkMic.textContent += ` (${mp.state})`;
+        }
+      } catch {}
+    }
+
+    function openPermModal(errMsg = "") {
+      if (permModalErr) permModalErr.textContent = errMsg;
+      refreshPermDiagnostics();
+      permModal?.classList.remove("hide");
+    }
+
+    async function startCameraFocus(needMic = false) {
+      if (splashErr) splashErr.textContent = "";
+      setMode("focus");
+      if (statusPill) statusPill.textContent = "STARTING CAM...";
+      try {
+        if (!navigator.mediaDevices?.getUserMedia) throw new Error("HTTPS or supported browser required.");
+        if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; }
+        const camStream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: { ideal: "user" }, width: { ideal: 1280 }, height: { ideal: 720 } },
+          audio: false
+        });
+        stream = camStream;
+        cam.srcObject = stream;
+        await cam.play();
+
+        if (needMic) {
+          const micStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+          micStream.getTracks().forEach(t => t.stop());
+        }
+
+        await initFaceAI();
+        resizeHud();
+        permModal?.classList.add("hide");
+        splashScreen?.classList.add("hide");
+        lastTick = performance.now();
+        lastMotionAt = lastTick;
+        cancelAnimationFrame(raf);
+        loop();
+        if (needMic && !micOn) toggleJarvisMic();
+      } catch (err) {
+        if (statusPill) statusPill.textContent = "CAM ERROR";
+        const msg = "Camera glitch: " + (err?.message || err);
+        if (splashErr) splashErr.textContent = msg;
+        openPermModal(msg);
+      }
+    }
+
+    const LEFT_EYE = [362, 385, 387, 263, 373, 380];
+    const RIGHT_EYE = [33, 160, 158, 133, 153, 144];
+    const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+    const earOf = (lm, idx) => (dist(lm[idx[1]], lm[idx[5]]) + dist(lm[idx[2]], lm[idx[4]])) / (2 * dist(lm[idx[0]], lm[idx[3]]) + 1e-6);
+    const fmt = (s) => `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
+
+    function loop() {
+      if (!stream) return;
+      const now = performance.now();
+      const dt = Math.min((now - lastTick) / 1000, 1);
+      lastTick = now;
+
+      if (cam.readyState >= 2 && cam.currentTime !== lastTime && landmarker) {
+        lastTime = cam.currentTime;
+        const res = landmarker.detectForVideo(cam, now);
+        ctx.clearRect(0, 0, hud.width, hud.height);
+
+        let reason = "", label = "FOCUSED";
+        if (res.faceLandmarks && res.faceLandmarks.length > 0) {
+          awaySince = null;
+          const lm = res.faceLandmarks[0];
+          const ear = (earOf(lm, LEFT_EYE) + earOf(lm, RIGHT_EYE)) / 2;
+          const pct = Math.max(0, Math.min(100, Math.round(((ear - 0.11) / 0.20) * 100)));
+          document.getElementById("eyePct").textContent = pct + "%";
+          document.getElementById("earRaw").textContent = "EAR " + ear.toFixed(2);
+          document.getElementById("eyeBar").style.width = pct + "%";
+
+          const nose = lm[1];
+          const delta = prevNose ? dist(nose, prevNose) : 0;
+          prevNose = { x: nose.x, y: nose.y };
+          if (delta > 0.008) lastMotionAt = now;
+
+          const active = (now - lastMotionAt) < 5000;
+          document.getElementById("motionPct").textContent = active ? "ACTIVE" : "STILL";
+          document.getElementById("bodyScore").textContent = active ? "85%" : "15%";
+          document.getElementById("bodyBar").style.width = active ? "85%" : "15%";
+
+          if (ear < 0.175 && nose.y <= 0.62) {
+            if (!closedSince) closedSince = now;
+            if ((now - closedSince) / 1000 >= 2.2) reason = "EYES CLOSED";
+          } else closedSince = null;
+
+          if (nose.x < 0.20 || nose.x > 0.80) reason = "LOOKING AWAY";
+          if (nose.y > 0.62) label = "WRITING";
+
+          drawer.drawConnectors(lm, FaceLandmarker.FACE_LANDMARKS_FACE_OVAL, { color: "#fff", lineWidth: 2 });
+          drawer.drawConnectors(lm, FaceLandmarker.FACE_LANDMARKS_LEFT_EYE, { color: reason ? "#ef4444" : "#22c55e", lineWidth: 2.5 });
+          drawer.drawConnectors(lm, FaceLandmarker.FACE_LANDMARKS_RIGHT_EYE, { color: reason ? "#ef4444" : "#22c55e", lineWidth: 2.5 });
+        } else {
+          prevNose = null; closedSince = null;
+          if (!awaySince) awaySince = now;
+          if ((now - awaySince) / 1000 >= 2.5) reason = "NO FACE";
+        }
+
+        const isAlert = Boolean(reason);
+        if (isAlert) {
+          if (!wasDistracted) alerts += 1;
+          wasDistracted = true;
+          setPulseAlert(true);
+          if (statusPill) { statusPill.textContent = "DISTRACTED: " + reason; statusPill.style.background = "rgba(220,38,38,0.92)"; }
+          if (alarmAudio.paused) alarmAudio.play().catch(() => {});
+          if (hasCustomVideo) { alertVideo?.classList.add("show"); if (alertVideo?.paused) alertVideo.play().catch(() => {}); }
+          distSec += dt;
+        } else {
+          wasDistracted = false;
+          setPulseAlert(false);
+          if (statusPill) { statusPill.textContent = label; statusPill.style.background = "rgba(22,163,74,0.85)"; }
+          if (!alarmAudio.paused) { alarmAudio.pause(); alarmAudio.currentTime = 0; }
+          alertVideo?.classList.remove("show"); if (alertVideo && !alertVideo.paused) alertVideo.pause();
+          focusSec += dt;
+        }
+
+        document.getElementById("focusOut").textContent = fmt(focusSec);
+        document.getElementById("distOut").textContent = fmt(distSec);
+        document.getElementById("countOut").textContent = String(alerts);
+        const total = focusSec + distSec;
+        document.getElementById("scoreOut").textContent = (total ? Math.round((focusSec / total) * 100) : 100) + "%";
+      }
+      raf = requestAnimationFrame(loop);
+    }
+
+    studyModeBtn.addEventListener("click", () => setMode("study"));
+    focusModeBtn.addEventListener("click", () => startCameraFocus(false));
+    document.getElementById("enterLibraryBtn").addEventListener("click", () => { splashScreen?.classList.add("hide"); setMode("study"); });
+    document.getElementById("enterFocusCamBtn").addEventListener("click", () => startCameraFocus(false));
+    document.getElementById("openFocusFromLibBtn").addEventListener("click", () => startCameraFocus(false));
+    document.getElementById("camStartBtn").addEventListener("click", () => startCameraFocus(false));
+    document.getElementById("permBtn").addEventListener("click", () => openPermModal(""));
+    document.getElementById("splashPermBtn").addEventListener("click", () => openPermModal(""));
+    document.getElementById("closePermModalBtn").addEventListener("click", () => { permModal?.classList.add("hide"); setMode("focus"); });
+    document.getElementById("grantCamOnlyBtn").addEventListener("click", () => startCameraFocus(false));
+    document.getElementById("grantAllPermBtn").addEventListener("click", () => startCameraFocus(true));
+
+    document.querySelectorAll(".open-pdf").forEach(btn => {
+      btn.addEventListener("click", () => {
+        pdfFrame.src = btn.dataset.file;
+        pdfViewerWrap?.classList.add("show");
+        if (pdfStatus) pdfStatus.textContent = "Opened: " + btn.dataset.file;
+      });
+    });
+    document.getElementById("pdfInput").addEventListener("change", (e) => {
+      const f = e.target.files?.[0]; if (!f) return;
+      pdfFrame.src = URL.createObjectURL(f);
+      pdfViewerWrap?.classList.add("show");
+      if (pdfStatus) pdfStatus.textContent = "Attached PDF: " + f.name;
+    });
+
+    const jarvisOrb = document.getElementById("jarvisOrb");
+    const jarvisBox = document.getElementById("jarvisBox");
+    const jarvisQ = document.getElementById("jarvisQ");
+    const jarvisA = document.getElementById("jarvisA");
+    const jarvisMicBtn = document.getElementById("jarvisMicBtn");
+    const jarvisAskInput = document.getElementById("jarvisAskInput");
+    const jarvisAskBtn = document.getElementById("jarvisAskBtn");
+    const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+
+    function speakJarvis(text) {
+      try {
+        if (!("speechSynthesis" in window)) return;
+        window.speechSynthesis.cancel();
+        const u = new SpeechSynthesisUtterance(text);
+        u.lang = "en-IN";
+        window.speechSynthesis.speak(u);
+      } catch {}
+    }
+
+    async function askJarvis(q) {
+      const raw = q.trim();
+      jarvisBox?.classList.add("show");
+      jarvisQ.textContent = "Q: " + raw;
+      jarvisA.textContent = "Checking...";
+      const lower = raw.toLowerCase();
+      if (lower.includes("focus mode")) { startCameraFocus(false); jarvisA.textContent = "Focus Mode active."; return; }
+      if (lower.includes("library") || lower.includes("study")) { setMode("study"); jarvisA.textContent = "Library opened."; return; }
+      try {
+        const clean = raw.replace(/^(who is|what is|define)\s+(the\s+)?/i, "").trim();
+        const r = await fetch(`https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(clean)}`);
+        if (r.ok) {
+          const d = await r.json();
+          if (d.extract) { jarvisA.textContent = d.extract.slice(0, 360); speakJarvis(d.extract.slice(0, 200)); return; }
+        }
+      } catch {}
+      jarvisA.textContent = "JARVIS ready.";
+    }
+
+    function toggleJarvisMic() {
+      jarvisBox?.classList.add("show");
+      if (!micOn) {
+        if (!SpeechRec) { jarvisA.textContent = "Speech API unavailable; type below."; return; }
+        if (!rec) {
+          rec = new SpeechRec();
+          rec.continuous = true; rec.interimResults = true; rec.lang = "en-IN";
+          rec.onresult = async (ev) => {
+            const latest = ev.results[ev.results.length - 1];
+            const text = latest[0].transcript.trim();
+            const lower = text.toLowerCase();
+            if (/\b(hello|hey|hi)?\s*jarvis\b/i.test(lower)) {
+              jarvisAwake = true;
+              clearTimeout(wakeTimer);
+              wakeTimer = setTimeout(() => { jarvisAwake = false; jarvisOrb?.classList.remove("listening"); }, 45000);
+              jarvisOrb?.classList.add("listening");
+              jarvisQ.textContent = "Wake: " + text;
+              jarvisA.textContent = "Yes, JARVIS is listening.";
+              speakJarvis("Yes, JARVIS is listening.");
+              const after = lower.replace(/.*?(hello|hey|hi)?\s*jarvis/i, "").trim();
+              if (latest.isFinal && after.length > 2) await askJarvis(after);
+              return;
+            }
+            if (latest.isFinal && jarvisAwake) await askJarvis(text);
+          };
+          rec.onend = () => { if (micOn) { try { rec.start(); } catch {} } };
+        }
+        micOn = true;
+        try { rec.start(); } catch {}
+        jarvisMicBtn.textContent = "Jarvis Mic: ON";
+        jarvisOrb?.classList.add("listening");
+      } else {
+        micOn = false; jarvisAwake = false;
+        try { rec?.stop(); } catch {}
+        jarvisMicBtn.textContent = "Jarvis Mic: OFF";
+        jarvisOrb?.classList.remove("listening");
+      }
+    }
+
+    jarvisMicBtn.addEventListener("click", toggleJarvisMic);
+    jarvisOrb.addEventListener("click", () => { jarvisBox?.classList.toggle("show"); if (!micOn) toggleJarvisMic(); });
+    document.getElementById("closeJarvisBtn").addEventListener("click", () => jarvisBox?.classList.remove("show"));
+    jarvisAskBtn.addEventListener("click", () => { if (jarvisAskInput.value.trim()) askJarvis(jarvisAskInput.value); });
+    jarvisAskInput.addEventListener("keydown", (e) => { if (e.key === "Enter") jarvisAskBtn.click(); });
+
+    document.getElementById("stopBtn").addEventListener("click", () => {
+      cancelAnimationFrame(raf);
+      if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; }
+      alarmAudio.pause(); alarmAudio.currentTime = 0;
+      alertVideo?.classList.remove("show");
+      setPulseAlert(false);
+      if (statusPill) statusPill.textContent = "STOPPED";
+    });
+    document.getElementById("pipBtn").addEventListener("click", async () => {
+      try {
+        if (!hud.captureStream || !document.pictureInPictureEnabled) return;
+        const pv = document.createElement("video"); pv.muted = true; pv.playsInline = true;
+        pv.srcObject = hud.captureStream(15); await pv.play(); await pv.requestPictureInPicture();
+      } catch {}
+    });
+    document.getElementById("audioInput").addEventListener("change", (e) => {
+      const f = e.target.files?.[0]; if (!f) return;
+      if (audioUrl) URL.revokeObjectURL(audioUrl); audioUrl = URL.createObjectURL(f); alarmAudio.src = audioUrl;
+    });
+    document.getElementById("videoInput").addEventListener("change", (e) => {
+      const f = e.target.files?.[0]; if (!f) return;
+      if (videoUrl) URL.revokeObjectURL(videoUrl); videoUrl = URL.createObjectURL(f); alertVideo.src = videoUrl; hasCustomVideo = true;
+    });
+  </script>
+</body>
+</html>
